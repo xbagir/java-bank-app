@@ -1,5 +1,8 @@
 package ru.yandex.practicum.bank.transfer.service;
 
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.TraceContext;
+import io.micrometer.tracing.Tracer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,11 +24,14 @@ public class TransferOperationStore {
 
     private final TransferRepository transferRepository;
     private final OutboxEventRepository outboxEventRepository;
+    private final Tracer tracer;
 
     public TransferOperationStore(TransferRepository transferRepository,
-                                  OutboxEventRepository outboxEventRepository) {
+                                  OutboxEventRepository outboxEventRepository,
+                                  Tracer tracer) {
         this.transferRepository = transferRepository;
         this.outboxEventRepository = outboxEventRepository;
+        this.tracer = tracer;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -49,8 +55,8 @@ public class TransferOperationStore {
         transferRepository.save(transfer);
 
         String message = message(transfer);
-        outboxEventRepository.save(new OutboxEvent(transfer.getFromLogin(), "TRANSFER", message));
-        outboxEventRepository.save(new OutboxEvent(transfer.getToLogin(), "TRANSFER_IN", message));
+        outboxEventRepository.save(tracedOutbox(transfer.getFromLogin(), "TRANSFER", message));
+        outboxEventRepository.save(tracedOutbox(transfer.getToLogin(), "TRANSFER_IN", message));
         return transfer;
     }
 
@@ -91,5 +97,15 @@ public class TransferOperationStore {
     private String message(Transfer transfer) {
         return "Переведено %s руб. пользователю %s".formatted(
                 transfer.getAmount(), transfer.getToLogin());
+    }
+
+    private OutboxEvent tracedOutbox(String recipient, String type, String message) {
+        Span span = tracer.currentSpan();
+        if (span == null) {
+            return new OutboxEvent(recipient, type, message);
+        }
+        TraceContext context = span.context();
+        return new OutboxEvent(recipient, type, message,
+                context.traceId(), context.spanId(), context.sampled());
     }
 }

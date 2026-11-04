@@ -1,5 +1,8 @@
 package ru.yandex.practicum.bank.accounts.service;
 
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.TraceContext;
+import io.micrometer.tracing.Tracer;
 import org.springframework.dao.CannotSerializeTransactionException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -37,13 +40,16 @@ public class AccountService {
     private final AccountRepository accountRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final AccountOperationExecutor operationExecutor;
+    private final Tracer tracer;
 
     public AccountService(AccountRepository accountRepository,
                           OutboxEventRepository outboxEventRepository,
-                          AccountOperationExecutor operationExecutor) {
+                          AccountOperationExecutor operationExecutor,
+                          Tracer tracer) {
         this.accountRepository = accountRepository;
         this.outboxEventRepository = outboxEventRepository;
         this.operationExecutor = operationExecutor;
+        this.tracer = tracer;
     }
 
     @Transactional(readOnly = true)
@@ -141,7 +147,17 @@ public class AccountService {
     }
 
     private void saveOutbox(String recipient, String type, String message) {
-        outboxEventRepository.save(new OutboxEvent(recipient, type, message));
+        outboxEventRepository.save(tracedOutbox(recipient, type, message));
+    }
+
+    private OutboxEvent tracedOutbox(String recipient, String type, String message) {
+        Span span = tracer.currentSpan();
+        if (span == null) {
+            return new OutboxEvent(recipient, type, message);
+        }
+        TraceContext context = span.context();
+        return new OutboxEvent(recipient, type, message,
+                context.traceId(), context.spanId(), context.sampled());
     }
 
     private void validateName(String name) {

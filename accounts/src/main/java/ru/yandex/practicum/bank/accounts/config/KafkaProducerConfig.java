@@ -1,5 +1,6 @@
 package ru.yandex.practicum.bank.accounts.config;
 
+import io.micrometer.observation.ObservationRegistry;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.beans.factory.annotation.Value;
@@ -33,7 +34,12 @@ public class KafkaProducerConfig {
 
     @Bean
     public KafkaTemplate<String, NotificationRequest> notificationKafkaTemplate(
-            ProducerFactory<String, NotificationRequest> notificationProducerFactory) {
-        return new KafkaTemplate<>(notificationProducerFactory);
+            ProducerFactory<String, NotificationRequest> notificationProducerFactory,
+            ObservationRegistry observationRegistry) {
+        KafkaTemplate<String, NotificationRequest> template =
+                new KafkaTemplate<>(notificationProducerFactory);
+        template.setObservationEnabled(true);
+        template.setObservationRegistry(observationRegistry);
+        return template;
     }
 }
