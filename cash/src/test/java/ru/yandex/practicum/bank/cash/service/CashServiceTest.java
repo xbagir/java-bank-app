@@ -9,6 +9,7 @@ import ru.yandex.practicum.bank.cash.client.AccountsClient;
 import ru.yandex.practicum.bank.cash.dto.AccountResponse;
 import ru.yandex.practicum.bank.cash.dto.CashResponse;
 import ru.yandex.practicum.bank.cash.exception.InsufficientFundsException;
+import ru.yandex.practicum.bank.cash.metrics.CashMetrics;
 import ru.yandex.practicum.bank.cash.model.CashOperation;
 
 import java.math.BigDecimal;
@@ -30,6 +31,9 @@ class CashServiceTest {
 
     @Mock
     private CashOperationStore operationStore;
+
+    @Mock
+    private CashMetrics cashMetrics;
 
     @InjectMocks
     private CashService cashService;
@@ -90,6 +94,7 @@ class CashServiceTest {
                 .isInstanceOf(InsufficientFundsException.class);
 
         verify(operationStore).markFailed(requestId, "Недостаточно средств на счету");
+        verify(cashMetrics).recordWithdrawFailure("ivanov");
     }
 
     private CashOperation operation(CashOperation.Status status, CashOperation.Type type) {

@@ -6,6 +6,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import ru.yandex.practicum.bank.notifications.dto.NotificationRequest;
 import ru.yandex.practicum.bank.notifications.dto.NotificationResponse;
+import ru.yandex.practicum.bank.notifications.metrics.NotificationMetrics;
 import ru.yandex.practicum.bank.notifications.model.Notification;
 import ru.yandex.practicum.bank.notifications.repository.NotificationRepository;
 
@@ -16,13 +17,27 @@ public class NotificationService {
 
     private final NotificationRepository repository;
     private final NotificationWriter writer;
+    private final NotificationMetrics metrics;
 
-    public NotificationService(NotificationRepository repository, NotificationWriter writer) {
+    public NotificationService(NotificationRepository repository, NotificationWriter writer,
+                               NotificationMetrics metrics) {
         this.repository = repository;
         this.writer = writer;
+        this.metrics = metrics;
     }
 
     public NotificationResponse send(NotificationRequest request) {
+        try {
+            return doSend(request);
+        } catch (RuntimeException exception) {
+            metrics.recordNotificationFailure(request.recipient());
+            log.error("Notification delivery failed: eventId={}, recipient={}",
+                    request.eventId(), request.recipient(), exception);
+            throw exception;
+        }
+    }
+
+    private NotificationResponse doSend(NotificationRequest request) {
         boolean created;
         try {
             created = writer.createIfAbsent(request);

@@ -29,8 +29,13 @@ eureka:
     register-with-eureka: false
     fetch-registry: false
 
+server:
+  port: -1
+
 management:
+  server:
+    port: 0
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus,metrics

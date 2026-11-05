@@ -1,5 +1,7 @@
 package ru.yandex.practicum.bank.transfer.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import ru.yandex.practicum.bank.transfer.client.AccountsClient;
@@ -7,6 +9,7 @@ import ru.yandex.practicum.bank.transfer.dto.AccountTransferResponse;
 import ru.yandex.practicum.bank.transfer.dto.TransferResponse;
 import ru.yandex.practicum.bank.transfer.exception.InsufficientFundsException;
 import ru.yandex.practicum.bank.transfer.exception.InvalidTransferException;
+import ru.yandex.practicum.bank.transfer.metrics.TransferMetrics;
 import ru.yandex.practicum.bank.transfer.model.Transfer;
 
 import java.math.BigDecimal;
@@ -16,16 +19,38 @@ import java.util.UUID;
 @Service
 public class TransferService {
 
+    private static final Logger log = LoggerFactory.getLogger(TransferService.class);
+
     private final AccountsClient accountsClient;
     private final TransferOperationStore operationStore;
+    private final TransferMetrics transferMetrics;
 
-    public TransferService(AccountsClient accountsClient, TransferOperationStore operationStore) {
+    public TransferService(AccountsClient accountsClient, TransferOperationStore operationStore,
+                           TransferMetrics transferMetrics) {
         this.accountsClient = accountsClient;
         this.operationStore = operationStore;
+        this.transferMetrics = transferMetrics;
     }
 
     public TransferResponse transfer(String fromLogin, String toLogin, BigDecimal amount,
                                      UUID requestId) {
+        log.debug("Transfer requested: from={}, to={}, amount={}, requestId={}",
+                fromLogin, toLogin, amount, requestId);
+        try {
+            TransferResponse response = executeTransfer(fromLogin, toLogin, amount, requestId);
+            log.info("Transfer completed: from={}, to={}, amount={}, requestId={}, balance={}",
+                    fromLogin, toLogin, amount, requestId, response.balance());
+            return response;
+        } catch (RuntimeException exception) {
+            transferMetrics.recordTransferFailure(fromLogin, toLogin);
+            log.warn("Transfer failed: from={}, to={}, amount={}, requestId={}, reason={}",
+                    fromLogin, toLogin, amount, requestId, exception.getMessage());
+            throw exception;
+        }
+    }
+
+    private TransferResponse executeTransfer(String fromLogin, String toLogin, BigDecimal amount,
+                                             UUID requestId) {
         validate(fromLogin, toLogin, amount, requestId);
 
         Transfer transfer;

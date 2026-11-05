@@ -1,5 +1,7 @@
 package ru.yandex.practicum.bank.cash.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import ru.yandex.practicum.bank.cash.client.AccountsClient;
@@ -7,6 +9,7 @@ import ru.yandex.practicum.bank.cash.dto.AccountResponse;
 import ru.yandex.practicum.bank.cash.dto.CashResponse;
 import ru.yandex.practicum.bank.cash.exception.InsufficientFundsException;
 import ru.yandex.practicum.bank.cash.exception.InvalidCashOperationException;
+import ru.yandex.practicum.bank.cash.metrics.CashMetrics;
 import ru.yandex.practicum.bank.cash.model.CashOperation;
 
 import java.math.BigDecimal;
@@ -16,20 +19,48 @@ import java.util.UUID;
 @Service
 public class CashService {
 
+    private static final Logger log = LoggerFactory.getLogger(CashService.class);
+
     private final AccountsClient accountsClient;
     private final CashOperationStore operationStore;
+    private final CashMetrics cashMetrics;
 
-    public CashService(AccountsClient accountsClient, CashOperationStore operationStore) {
+    public CashService(AccountsClient accountsClient, CashOperationStore operationStore,
+                       CashMetrics cashMetrics) {
         this.accountsClient = accountsClient;
         this.operationStore = operationStore;
+        this.cashMetrics = cashMetrics;
     }
 
     public CashResponse deposit(String login, BigDecimal amount, UUID requestId) {
-        return execute(login, amount, requestId, CashOperation.Type.DEPOSIT);
+        log.debug("Cash deposit requested: login={}, amount={}, requestId={}",
+                login, amount, requestId);
+        try {
+            CashResponse response = execute(login, amount, requestId, CashOperation.Type.DEPOSIT);
+            log.info("Cash deposit completed: login={}, amount={}, requestId={}, balance={}",
+                    login, amount, requestId, response.balance());
+            return response;
+        } catch (RuntimeException exception) {
+            log.warn("Cash deposit failed: login={}, amount={}, requestId={}, reason={}",
+                    login, amount, requestId, exception.getMessage());
+            throw exception;
+        }
     }
 
     public CashResponse withdraw(String login, BigDecimal amount, UUID requestId) {
-        return execute(login, amount, requestId, CashOperation.Type.WITHDRAW);
+        log.debug("Cash withdrawal requested: login={}, amount={}, requestId={}",
+                login, amount, requestId);
+        try {
+            CashResponse response = execute(login, amount, requestId, CashOperation.Type.WITHDRAW);
+            log.info("Cash withdrawal completed: login={}, amount={}, requestId={}, balance={}",
+                    login, amount, requestId, response.balance());
+            return response;
+        } catch (RuntimeException exception) {
+            cashMetrics.recordWithdrawFailure(login);
+            log.warn("Cash withdrawal failed: login={}, amount={}, requestId={}, reason={}",
+                    login, amount, requestId, exception.getMessage());
+            throw exception;
+        }
     }
 
     private CashResponse execute(String login, BigDecimal amount, UUID requestId,

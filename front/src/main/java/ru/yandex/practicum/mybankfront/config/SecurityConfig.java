@@ -16,7 +16,7 @@ public class SecurityConfig {
                                             LogoutSuccessHandler logoutSuccessHandler) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health", "/error", "/css/**", "/js/**").permitAll()
+                        .requestMatchers("/actuator/**", "/error", "/css/**", "/js/**").permitAll()
                         .anyRequest().authenticated())
                 .oauth2Login(oauth2 -> oauth2.defaultSuccessUrl("/account", true))
                 .logout(logout -> logout.logoutSuccessHandler(logoutSuccessHandler));

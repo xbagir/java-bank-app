@@ -10,6 +10,7 @@ import ru.yandex.practicum.bank.transfer.dto.AccountTransferResponse;
 import ru.yandex.practicum.bank.transfer.dto.TransferResponse;
 import ru.yandex.practicum.bank.transfer.exception.InsufficientFundsException;
 import ru.yandex.practicum.bank.transfer.exception.InvalidTransferException;
+import ru.yandex.practicum.bank.transfer.metrics.TransferMetrics;
 import ru.yandex.practicum.bank.transfer.model.Transfer;
 
 import java.math.BigDecimal;
@@ -30,6 +31,9 @@ class TransferServiceTest {
 
     @Mock
     private TransferOperationStore operationStore;
+
+    @Mock
+    private TransferMetrics transferMetrics;
 
     @InjectMocks
     private TransferService transferService;
@@ -79,6 +83,8 @@ class TransferServiceTest {
         assertThatThrownBy(() -> transferService.transfer("ivanov", "ivanov",
                 new BigDecimal("100.00"), requestId))
                 .isInstanceOf(InvalidTransferException.class);
+
+        verify(transferMetrics).recordTransferFailure("ivanov", "ivanov");
     }
 
     @Test
@@ -97,6 +103,7 @@ class TransferServiceTest {
                 .isInstanceOf(InsufficientFundsException.class);
 
         verify(operationStore).markFailed(requestId, "Недостаточно средств на счету");
+        verify(transferMetrics).recordTransferFailure("ivanov", "petrov");
     }
 
     private Transfer transfer(Transfer.Status status) {

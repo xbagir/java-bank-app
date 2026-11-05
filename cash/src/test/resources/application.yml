@@ -47,6 +47,12 @@ outbox:
 reconciliation:
   delay: 60000
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+
 kafka:
   topic:
     notifications: bank.notifications

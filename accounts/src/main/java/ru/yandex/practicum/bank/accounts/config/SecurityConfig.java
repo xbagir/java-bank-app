@@ -21,7 +21,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                        .requestMatchers("/actuator/**").permitAll()
                         .requestMatchers("/internal/**").hasAuthority("SCOPE_service")
                         .requestMatchers(HttpMethod.GET, "/accounts/me").hasAuthority("SCOPE_accounts.read")
                         .requestMatchers(HttpMethod.PUT, "/accounts/me").hasAuthority("SCOPE_accounts.write")

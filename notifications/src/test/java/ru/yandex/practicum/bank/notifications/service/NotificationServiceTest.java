@@ -7,6 +7,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.yandex.practicum.bank.notifications.dto.NotificationRequest;
 import ru.yandex.practicum.bank.notifications.dto.NotificationResponse;
+import ru.yandex.practicum.bank.notifications.metrics.NotificationMetrics;
 import ru.yandex.practicum.bank.notifications.model.Notification;
 import ru.yandex.practicum.bank.notifications.repository.NotificationRepository;
 
@@ -15,6 +16,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -26,6 +28,9 @@ class NotificationServiceTest {
 
     @Mock
     private NotificationWriter writer;
+
+    @Mock
+    private NotificationMetrics metrics;
 
     @InjectMocks
     private NotificationService service;
@@ -45,5 +50,18 @@ class NotificationServiceTest {
         assertThat(response.eventId()).isEqualTo(eventId);
         assertThat(response.recipient()).isEqualTo("ivanov");
         verify(writer).createIfAbsent(request);
+    }
+
+    @Test
+    void shouldRecordMetricWhenNotificationDeliveryFails() {
+        UUID eventId = UUID.randomUUID();
+        NotificationRequest request = new NotificationRequest(
+                eventId, "ivanov", "CASH_DEPOSIT", "Пополнение");
+        when(writer.createIfAbsent(request)).thenThrow(new IllegalStateException("db is down"));
+
+        assertThatThrownBy(() -> service.send(request))
+                .isInstanceOf(IllegalStateException.class);
+
+        verify(metrics).recordNotificationFailure("ivanov");
     }
 }
