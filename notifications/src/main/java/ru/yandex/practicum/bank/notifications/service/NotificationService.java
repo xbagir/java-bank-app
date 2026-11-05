@@ -42,6 +42,7 @@ public class NotificationService {
         try {
             created = writer.createIfAbsent(request);
         } catch (DataIntegrityViolationException exception) {
+            log.warn("Concurrent notification insert ignored: eventId={}", request.eventId());
             created = false;
         }
 

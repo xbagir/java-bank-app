@@ -1,6 +1,8 @@
 package ru.yandex.practicum.bank.cash.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
@@ -17,6 +19,8 @@ import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
     @ExceptionHandler(InsufficientFundsException.class)
     public ResponseEntity<ApiError> handleInsufficientFunds(InsufficientFundsException exception,
@@ -50,6 +54,13 @@ public class ApiExceptionHandler {
     }
 
     private ResponseEntity<ApiError> error(HttpStatus status, String message, HttpServletRequest request) {
+        if (status.is5xxServerError()) {
+            log.error("Request {} {} failed with {}: {}", request.getMethod(),
+                    request.getRequestURI(), status.value(), message);
+        } else {
+            log.warn("Request {} {} rejected with {}: {}", request.getMethod(),
+                    request.getRequestURI(), status.value(), message);
+        }
         return ResponseEntity.status(status).body(new ApiError(
                 Instant.now(),
                 status.value(),

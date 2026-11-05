@@ -31,29 +31,37 @@ public class TracePropagationFilter implements GlobalFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+        var method = exchange.getRequest().getMethod();
+        var path = exchange.getRequest().getPath().value();
+        log.info("Gateway request {} {}", method, path);
+
+        Mono<Void> result;
         Span span = tracer.currentSpan();
         if (span == null) {
-            log.debug("No active span for {} {}", exchange.getRequest().getMethod(),
-                    exchange.getRequest().getPath());
-            return chain.filter(exchange);
+            log.debug("No active span for {} {}", method, path);
+            result = chain.filter(exchange);
+        } else {
+            var context = span.context();
+            ServerHttpRequest request = exchange.getRequest().mutate()
+                    .headers(headers -> {
+                        headers.set("X-B3-TraceId", context.traceId());
+                        headers.set("X-B3-SpanId", context.spanId());
+                        if (context.parentId() != null) {
+                            headers.set("X-B3-ParentSpanId", context.parentId());
+                        }
+                        headers.set("X-B3-Sampled",
+                                Boolean.TRUE.equals(context.sampled()) ? "1" : "0");
+                    })
+                    .build();
+
+            log.debug("Propagating trace {} span {} for {} {}", context.traceId(),
+                    context.spanId(), request.getMethod(), request.getPath());
+
+            result = chain.filter(exchange.mutate().request(request).build());
         }
 
-        var context = span.context();
-        ServerHttpRequest request = exchange.getRequest().mutate()
-                .headers(headers -> {
-                    headers.set("X-B3-TraceId", context.traceId());
-                    headers.set("X-B3-SpanId", context.spanId());
-                    if (context.parentId() != null) {
-                        headers.set("X-B3-ParentSpanId", context.parentId());
-                    }
-                    headers.set("X-B3-Sampled", Boolean.TRUE.equals(context.sampled()) ? "1" : "0");
-                })
-                .build();
-
-        log.debug("Propagating trace {} span {} for {} {}", context.traceId(), context.spanId(),
-                request.getMethod(), request.getPath());
-
-        return chain.filter(exchange.mutate().request(request).build());
+        return result.doOnError(exception ->
+                log.error("Gateway request failed: {} {}", method, path, exception));
     }
 
     @Override

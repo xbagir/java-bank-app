@@ -1,6 +1,8 @@
 package ru.yandex.practicum.mybankfront.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.ui.Model;
 import org.springframework.web.client.ResourceAccessException;
@@ -22,6 +24,8 @@ import java.util.UUID;
  */
 @Service
 public class MainPageModelFactory {
+
+    private static final Logger log = LoggerFactory.getLogger(MainPageModelFactory.class);
 
     private final BankService bankService;
     private final ObjectMapper objectMapper;
@@ -45,6 +49,13 @@ public class MainPageModelFactory {
             model.addAttribute("sum", account.balance());
             model.addAttribute("accounts", accounts);
         } catch (RuntimeException exception) {
+            if (exception instanceof RestClientResponseException responseException
+                    && responseException.getStatusCode().is4xxClientError()) {
+                log.warn("Front page data request rejected: status={}",
+                        responseException.getStatusCode());
+            } else {
+                log.error("Front page data request failed", exception);
+            }
             List<String> messages = errors == null || errors.isEmpty()
                     ? List.of(errorMessage(exception))
                     : errors;

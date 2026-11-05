@@ -61,10 +61,16 @@ public class OutboxPublisher {
                 }
                 if (delivered) {
                     current.markSent();
+                    log.debug("Notification event {} delivered", current.getId());
                 } else {
                     current.recordFailure(maxAttempts, "Notification delivery failed");
-                    log.warn("Notification event {} was not delivered, attempt {}/{}",
-                            current.getId(), current.getRetryCount(), maxAttempts);
+                    if (current.getRetryCount() >= maxAttempts) {
+                        log.error("Notification event {} still undelivered after {} attempts",
+                                current.getId(), current.getRetryCount());
+                    } else {
+                        log.warn("Notification event {} was not delivered, attempt {}/{}",
+                                current.getId(), current.getRetryCount(), maxAttempts);
+                    }
                 }
                 outboxEventRepository.save(current);
             });

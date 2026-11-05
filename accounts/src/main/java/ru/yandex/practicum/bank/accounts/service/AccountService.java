@@ -3,6 +3,8 @@ package ru.yandex.practicum.bank.accounts.service;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.TraceContext;
 import io.micrometer.tracing.Tracer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.CannotSerializeTransactionException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -33,6 +35,8 @@ import java.util.UUID;
 
 @Service
 public class AccountService {
+
+    private static final Logger log = LoggerFactory.getLogger(AccountService.class);
 
     private static final int ADULT_AGE = 18;
     private static final int MAX_INTEGER_DIGITS = 17;
@@ -75,6 +79,7 @@ public class AccountService {
         account.updateProfile(name.trim(), birthdate);
         accountRepository.save(account);
         saveOutbox(login, "ACCOUNT_UPDATED", "Данные профиля обновлены");
+        log.info("Account profile updated: login={}", login);
         return toResponse(account);
     }
 
