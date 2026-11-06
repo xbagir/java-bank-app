@@ -9,3 +9,6 @@ service:
 config:
   SERVER_PORT: "8761"
   SPRING_APPLICATION_NAME: discovery-server
+  ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+  LOGSTASH_DESTINATION: logstash:5000
+  TRACING_SAMPLING_PROBABILITY: "1.0"

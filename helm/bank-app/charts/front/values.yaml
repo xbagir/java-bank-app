@@ -18,3 +18,6 @@ config:
   KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/bank/protocol/openid-connect/certs
   KEYCLOAK_USERINFO_URI: http://keycloak:8080/realms/bank/protocol/openid-connect/userinfo
   KEYCLOAK_END_SESSION_URI: http://localhost:8180/realms/bank/protocol/openid-connect/logout
+  ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+  LOGSTASH_DESTINATION: logstash:5000
+  TRACING_SAMPLING_PROBABILITY: "1.0"
