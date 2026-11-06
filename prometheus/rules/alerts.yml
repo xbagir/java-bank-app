@@ -1,0 +1,73 @@
+groups:
+  - name: bank-app-http
+    rules:
+      - alert: BankHigh5xxRate
+        expr: >
+          sum by (application) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+          /
+          clamp_min(sum by (application) (rate(http_server_requests_seconds_count[5m])), 0.001)
+          > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          team: bank
+        annotations:
+          summary: "Высокая доля ответов 5xx в {{ $labels.application }}"
+          description: "Более 5% HTTP-запросов завершаются ошибкой 5xx в течение 5 минут."
+
+      - alert: BankHighP95Latency
+        expr: >
+          histogram_quantile(0.95,
+            sum by (le, application) (rate(http_server_requests_seconds_bucket[5m]))
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+          team: bank
+        annotations:
+          summary: "Высокая p95 latency в {{ $labels.application }}"
+          description: "p95 времени ответа HTTP превышает 1 секунду."
+
+  - name: bank-app-business
+    rules:
+      - alert: BankCashWithdrawFailures
+        expr: increase(bank_cash_withdraw_failures_total[5m]) > 5
+        for: 1m
+        labels:
+          severity: warning
+          team: bank
+        annotations:
+          summary: "Всплеск неуспешных снятий наличных"
+          description: "Более 5 неуспешных попыток снятия за 5 минут (логин: {{ $labels.login }})."
+
+      - alert: BankTransferFailures
+        expr: increase(bank_transfer_failures_total[5m]) > 5
+        for: 1m
+        labels:
+          severity: warning
+          team: bank
+        annotations:
+          summary: "Всплеск неуспешных переводов"
+          description: "Более 5 неуспешных переводов за 5 минут ({{ $labels.sender }} -> {{ $labels.recipient }})."
+
+      - alert: BankNotificationFailures
+        expr: increase(bank_notifications_failures_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+          team: bank
+        annotations:
+          summary: "Сервис нотификаций не смог отправить уведомление"
+          description: "Зафиксирована невозможность отправки уведомления (логин: {{ $labels.login }})."
+
+  - name: bank-app-availability
+    rules:
+      - alert: BankServiceDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+          team: bank
+        annotations:
+          summary: "Сервис {{ $labels.instance }} недоступен"
+          description: "Prometheus не может собрать метрики с target более 2 минут."

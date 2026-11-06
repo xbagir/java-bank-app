@@ -1,0 +1,8 @@
+services:
+  zipkin:
+    image: openzipkin/zipkin:3
+    container_name: bank-zipkin
+    environment:
+      STORAGE_TYPE: mem
+    ports:
+      - "9411:9411"
