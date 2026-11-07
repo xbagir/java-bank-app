@@ -149,6 +149,7 @@ curl -s http://localhost:8085/actuator/prometheus | grep bank_notifications
 - Все сервисы пишут JSON в Logstash по TCP `5000`.
 - Единый формат: `@timestamp`, `level`, `service`, `logger_name`,
   `thread_name`, `message`, `traceId`, `spanId`, `stack_trace`.
+- Используются все четыре уровня: `error`, `warn`, `info`, `debug`.
 - Logstash складывает события в индекс `bank-logs-*` в Elasticsearch.
 - Kibana data view и saved search импортируются скриптом:
 
@@ -157,7 +158,8 @@ curl -s http://localhost:8085/actuator/prometheus | grep bank_notifications
 ```
 
 В Kibana откройте **Discover**, выберите `bank-logs-*` и ищите по `traceId`,
-`service` или `level`.
+`service` или `level`. По умолчанию приложение пишет `INFO`; для диагностических
+`DEBUG`-логов задайте `APP_LOG_LEVEL=DEBUG`.
 
 ## Требования
 
