@@ -55,10 +55,24 @@ public class OutboxEvent {
     @Column(name = "last_error", length = 1000)
     private String lastError;
 
+    @Column(name = "trace_id", length = 32)
+    private String traceId;
+
+    @Column(name = "span_id", length = 16)
+    private String spanId;
+
+    @Column(name = "trace_sampled")
+    private Boolean traceSampled;
+
     protected OutboxEvent() {
     }
 
     public OutboxEvent(String recipient, String type, String message) {
+        this(recipient, type, message, null, null, null);
+    }
+
+    public OutboxEvent(String recipient, String type, String message,
+                       String traceId, String spanId, Boolean traceSampled) {
         this.eventId = UUID.randomUUID();
         this.recipient = recipient;
         this.type = type;
@@ -66,6 +80,9 @@ public class OutboxEvent {
         this.status = Status.PENDING;
         this.retryCount = 0;
         this.createdAt = Instant.now();
+        this.traceId = traceId;
+        this.spanId = spanId;
+        this.traceSampled = traceSampled;
     }
 
     public void markProcessing() {
@@ -128,5 +145,17 @@ public class OutboxEvent {
 
     public String getLastError() {
         return lastError;
+    }
+
+    public String getTraceId() {
+        return traceId;
+    }
+
+    public String getSpanId() {
+        return spanId;
+    }
+
+    public Boolean getTraceSampled() {
+        return traceSampled;
     }
 }

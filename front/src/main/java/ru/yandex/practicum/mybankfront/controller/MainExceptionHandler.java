@@ -1,5 +1,7 @@
 package ru.yandex.practicum.mybankfront.controller;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
@@ -16,6 +18,8 @@ import java.util.UUID;
  */
 @ControllerAdvice(assignableTypes = MainController.class)
 public class MainExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(MainExceptionHandler.class);
 
     private final MainPageModelFactory modelFactory;
 
@@ -49,6 +53,7 @@ public class MainExceptionHandler {
     }
 
     private String renderError(Model model, String message) {
+        log.warn("Front request validation failed: {}", message);
         modelFactory.fill(model, List.of(message), null, UUID.randomUUID(), UUID.randomUUID());
         return "main";
     }

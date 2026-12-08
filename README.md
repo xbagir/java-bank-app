@@ -11,7 +11,7 @@
 - `accounts` — профиль, баланс и внутренние операции со счётом.
 - `cash` — пополнение и снятие наличных.
 - `transfer` — переводы между счетами.
-- `notifications` — Kafka-консьюмер уведомлений, без HTTP API.
+- `notifications` — Kafka-консьюмер уведомлений без бизнес-HTTP API; Actuator/Prometheus — на management-порту 8085.
 - `discovery-server` и `config-server` — Eureka и внешняя конфигурация.
 
 Cash и Transfer вызывают Accounts по REST с Client Credentials. Уведомления
@@ -29,7 +29,137 @@ Accounts, Cash и Transfer передают через Transactional Outbox в K
 | `accounts` | аккаунты, баланс, профиль | 8082 |
 | `cash` | пополнение и снятие | 8083 |
 | `transfer` | переводы | 8084 |
-| `notifications` | Kafka-консьюмер, лог и БД | — |
+| `notifications` | Kafka-консьюмер, лог и БД | 8085 (только management) |
+
+## Наблюдаемость
+
+```mermaid
+flowchart LR
+    U[Пользователь] --> F[front]
+    F --> G[gateway]
+    G --> A[accounts]
+    G --> C[cash]
+    G --> T[transfer]
+    A --> DB[(PostgreSQL)]
+    C --> DB
+    T --> DB
+    A --> K[(Kafka)]
+    C --> K
+    T --> K
+    K --> N[notifications]
+    N --> DB
+    F -. трассы .-> Z[Zipkin]
+    G -. трассы .-> Z
+    A -. трассы .-> Z
+    C -. трассы .-> Z
+    T -. трассы .-> Z
+    N -. трассы .-> Z
+    ZP[Prometheus] -. scrape /actuator/prometheus .-> F
+    ZP -. scrape .-> G
+    ZP -. scrape .-> A
+    ZP -. scrape .-> C
+    ZP -. scrape .-> T
+    ZP -. scrape .-> N
+    ZP --> GR[Grafana]
+    F -. JSON-логи .-> L[Logstash]
+    G -. JSON-логи .-> L
+    A -. JSON-логи .-> L
+    C -. JSON-логи .-> L
+    T -. JSON-логи .-> L
+    N -. JSON-логи .-> L
+    L --> ES[(Elasticsearch)]
+    ES --> KB[Kibana]
+```
+
+Конфигурации инфраструктуры лежат в отдельных подпроектах:
+
+```text
+zipkin/       — in-memory Zipkin
+prometheus/   — scrape-конфиг и правила алертов
+grafana/      — datasource и дашборды
+elk/          — Elasticsearch, Logstash, Kibana и saved objects
+```
+
+### Трейсинг
+
+- Micrometer Observation + Micrometer Tracing Bridge Brave + Zipkin Reporter.
+- Propagate-формат: B3 multi-header (`X-B3-TraceId`, `X-B3-SpanId`,
+  `X-B3-ParentSpanId`, `X-B3-Sampled`).
+- Front создаёт корневой trace, Gateway и сервисы продолжают его.
+- Трассируются:
+  - входящие и исходящие HTTP-запросы;
+  - JDBC-запросы (`datasource-micrometer`);
+  - отправка и получение сообщений Kafka.
+- Kafka-span публикации outbox-события продолжает trace исходного
+  HTTP-запроса: `traceId`/`spanId` сохраняются в outbox и восстанавливаются
+  в `OutboxPublisher`.
+- Все сервисы отправляют spans на `http://zipkin:9411/api/v2/spans`
+  (локально — `http://localhost:9411/api/v2/spans`).
+
+Проверка: откройте http://localhost:9411, выберите сервис `front` и нажмите
+**Run Query**. В трейсе должны быть видны Gateway, сервис, БД и Kafka.
+
+### Метрики
+
+Каждый сервис и фронт отдают `/actuator/prometheus`:
+
+- HTTP: RPS, 4xx, 5xx, p50/p95/p99;
+- JVM: память, CPU, GC, потоки;
+- HikariCP;
+- Spring Boot / Kafka / JDBC метрики.
+
+Кастомные бизнес-метрики:
+
+| Метрика | Теги | Смысл |
+|---|---|---|
+| `bank_cash_withdraw_failures_total` | `login` | неуспешные попытки снятия наличных |
+| `bank_transfer_failures_total` | `sender`, `recipient` | неуспешные переводы |
+| `bank_notifications_failures_total` | `login` | невозможность отправить уведомление |
+
+Проверка:
+
+```bash
+curl -s http://localhost:8083/actuator/prometheus | grep bank_cash
+curl -s http://localhost:8084/actuator/prometheus | grep bank_transfer
+curl -s http://localhost:8085/actuator/prometheus | grep bank_notifications
+```
+
+### Grafana и алерты
+
+Провижинятся три дашборда:
+
+- `Bank — HTTP metrics`: RPS, 4xx, 5xx, персентили, топ endpoints;
+- `Bank — JVM metrics`: heap/non-heap, CPU, GC, threads, HikariCP;
+- `Bank — business metrics`: кастомные бизнес-метрики.
+
+Алерты находятся в `prometheus/rules/alerts.yml`:
+
+- `BankHigh5xxRate` — доля 5xx выше 5%;
+- `BankHighP95Latency` — p95 HTTP latency выше 1 секунды;
+- `BankCashWithdrawFailures` — больше 5 неуспешных снятий за 5 минут;
+- `BankTransferFailures` — больше 5 неуспешных переводов за 5 минут;
+- `BankNotificationFailures` — есть неуспешные уведомления;
+- `BankServiceDown` — target недоступен более 2 минут.
+
+Смотреть: http://localhost:9090/alerts.
+
+### Логи
+
+- Slf4j + Logback + `logstash-logback-encoder`.
+- Все сервисы пишут JSON в Logstash по TCP `5000`.
+- Единый формат: `@timestamp`, `level`, `service`, `logger_name`,
+  `thread_name`, `message`, `traceId`, `spanId`, `stack_trace`.
+- Используются все четыре уровня: `error`, `warn`, `info`, `debug`.
+- Logstash складывает события в индекс `bank-logs-*` в Elasticsearch.
+- Kibana data view и saved search импортируются скриптом:
+
+```bash
+./elk/kibana/import-saved-objects.sh
+```
+
+В Kibana откройте **Discover**, выберите `bank-logs-*` и ищите по `traceId`,
+`service` или `level`. По умолчанию приложение пишет `INFO`; для диагностических
+`DEBUG`-логов задайте `APP_LOG_LEVEL=DEBUG`.
 
 ## Требования
 
@@ -37,6 +167,8 @@ Accounts, Cash и Transfer передают через Transactional Outbox в K
 - Docker и Docker Compose.
 - Maven не обязателен: используется `./mvnw`.
 - Helm 3 и kubectl — только для запуска в Kubernetes.
+- Для Elasticsearch на Linux поднимите лимит областей памяти ядра:
+  `sudo sysctl -w vm.max_map_count=262144` (см. «Быстрый запуск»).
 
 Если локально установлен JDK старше 21, сборку и тесты можно выполнить в контейнере:
 
@@ -56,7 +188,18 @@ docker compose up -d --build
 ```
 
 Первый запуск занимает несколько минут: собираются образы и инициализируются
-PostgreSQL, Keycloak и Kafka.
+PostgreSQL, Keycloak, Kafka, Zipkin, Prometheus, Grafana и ELK. Для ELK
+рекомендуется не менее 2–3 ГБ свободной памяти.
+
+Перед первым запуском на Linux поднимите `vm.max_map_count` — иначе контейнер
+Elasticsearch не стартует (`bootstrap checks failed: max virtual memory areas
+vm.max_map_count [65530] is too low, increase to at least [262144]`):
+
+```bash
+sudo sysctl -w vm.max_map_count=262144
+# чтобы сохранить после перезагрузки:
+echo 'vm.max_map_count=262144' | sudo tee -a /etc/sysctl.conf
+```
 
 После запуска откройте:
 
@@ -65,6 +208,11 @@ PostgreSQL, Keycloak и Kafka.
 - Eureka: http://localhost:8761
 - Config Server: http://localhost:8888
 - Gateway: http://localhost:8081
+- Zipkin: http://localhost:9411
+- Prometheus: http://localhost:9090
+- Grafana: http://localhost:3000 (admin / admin)
+- Kibana: http://localhost:5601
+- Elasticsearch: http://localhost:9200
 
 Тестовые пользователи Keycloak (пароль `password`):
 
@@ -80,7 +228,7 @@ PostgreSQL, Keycloak и Kafka.
 docker compose down
 ```
 
-Остановить и удалить данные PostgreSQL и Kafka:
+Остановить и удалить данные PostgreSQL, Kafka, Prometheus, Grafana и Elasticsearch:
 
 ```bash
 docker compose down -v
@@ -91,14 +239,22 @@ docker compose down -v
 Если сервисы нужно запустить не в контейнерах:
 
 ```bash
-docker compose up -d postgres keycloak kafka kafka-init
+docker compose up -d postgres keycloak kafka kafka-init \
+  zipkin prometheus grafana elasticsearch logstash kibana
 ./mvnw clean package
 cp .env.example .env
 ./scripts/run-local.sh
 ```
 
 Скрипт запускает все JAR и останавливает их по `Ctrl+C`. Для локального Kafka
-используется `localhost:9092`, для PostgreSQL — `localhost:5432`.
+используется `localhost:9092`, для PostgreSQL — `localhost:5432`, Zipkin —
+`localhost:9411`, Logstash — `localhost:5000`.
+
+Для Prometheus при локальном запуске JAR используйте `prometheus-local.yml`:
+он скрапит сервисы через `host.docker.internal`.
+
+Notifications в локальном режиме не занимает бизнес-порт: `server.port=-1`,
+Actuator доступен на `http://localhost:8085/actuator/prometheus`.
 
 ## Kafka и уведомления
 
@@ -173,9 +329,12 @@ Front обращается к сервисам через Gateway по путя�
 - Kafka-тесты через `@EmbeddedKafka`: публикация outbox, ретраи, дедупликация
   и продолжение обработки после перезапуска consumer’а;
 - контрактные тесты Accounts через Spring Cloud Contract;
-- Gateway fallback и Front MVC/Thymeleaf.
+- Gateway fallback и Front MVC/Thymeleaf;
+- unit-тесты кастомных бизнес-метрик Cash, Transfer и Notifications;
+- проверки инкремента метрик при неуспешных операциях.
 
 Для тестов Accounts с Testcontainers нужен Docker. Без Docker они пропускаются.
+Тесты используют `logback-test.xml` и не отправляют логи в Logstash.
 
 ## База данных
 
@@ -194,6 +353,16 @@ Front обращается к сервисам через Gateway по путя�
 Общие настройки сервисов находятся в `config-server/src/main/resources/config-repo/`.
 Переменные окружения и локальные `application.yml` задают значения по умолчанию.
 Для production секреты нужно передавать через переменные окружения или Kubernetes Secret.
+
+Основные observability-переменные:
+
+| Переменная | Назначение | Значение по умолчанию |
+|---|---|---|
+| `ZIPKIN_ENDPOINT` | collector Zipkin | `http://localhost:9411/api/v2/spans` |
+| `LOGSTASH_DESTINATION` | TCP-адрес Logstash | `localhost:5000` |
+| `TRACING_SAMPLING_PROBABILITY` | доля сэмплируемых трейсов | `1.0` |
+| `APP_LOG_LEVEL` | уровень логов приложений | `INFO` |
+| `MANAGEMENT_SERVER_PORT` | management-порт notifications | `8085` |
 
 ## Kubernetes (Helm)
 
@@ -218,6 +387,13 @@ Kafka разворачивается как StatefulSet с PVC, одним бр�
 для них используйте Docker Compose или отдельные сервисы Kubernetes. Допускается
 только один брокер: `kafka.replicas` и `kafka.topic.replicationFactor` должны быть
 равны `1`.
+
+Сабчарты сервисов получают переменные `ZIPKIN_ENDPOINT`, `LOGSTASH_DESTINATION` и
+`TRACING_SAMPLING_PROBABILITY`. Notifications публикует Service на порт `8085`
+только для Actuator/Prometheus; бизнес-HTTP API и маршрута Gateway нет. Сам
+observability-стек (Zipkin, Prometheus, Grafana, ELK) в Helm-чарт не входит:
+для локального запуска используйте Docker Compose, для Kubernetes — внешние
+адреса в `values*.yaml`.
 
 | Окружение | Namespace | Values | Kafka PVC | Партиции |
 |---|---|---|---:|---:|

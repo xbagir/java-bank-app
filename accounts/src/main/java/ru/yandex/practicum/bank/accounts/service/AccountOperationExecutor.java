@@ -1,5 +1,7 @@
 package ru.yandex.practicum.bank.accounts.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +28,8 @@ import java.util.stream.Stream;
 @Service
 public class AccountOperationExecutor {
 
+    private static final Logger log = LoggerFactory.getLogger(AccountOperationExecutor.class);
+
     private final AccountRepository accountRepository;
     private final AccountOperationRepository operationRepository;
 
@@ -39,6 +43,7 @@ public class AccountOperationExecutor {
     public AccountResponse deposit(String login, BigDecimal amount, UUID requestId) {
         Optional<AccountOperation> existing = operationRepository.findByRequestId(requestId);
         if (existing.isPresent()) {
+            log.debug("Duplicate deposit request: login={}, requestId={}", login, requestId);
             return depositResponse(existing.get(), AccountOperation.Type.DEPOSIT, login, amount);
         }
 
@@ -48,6 +53,8 @@ public class AccountOperationExecutor {
         accountRepository.save(account);
         saveOperation(requestId, AccountOperation.Type.DEPOSIT, login, null, amount,
                 balanceBefore, account.getBalance());
+        log.info("Deposit completed: login={}, amount={}, requestId={}, balance={}",
+                login, amount, requestId, account.getBalance());
         return toResponse(account);
     }
 
@@ -55,18 +62,23 @@ public class AccountOperationExecutor {
     public AccountResponse withdraw(String login, BigDecimal amount, UUID requestId) {
         Optional<AccountOperation> existing = operationRepository.findByRequestId(requestId);
         if (existing.isPresent()) {
+            log.debug("Duplicate withdrawal request: login={}, requestId={}", login, requestId);
             return depositResponse(existing.get(), AccountOperation.Type.WITHDRAW, login, amount);
         }
 
         Account account = findAccountForUpdate(login);
         BigDecimal balanceBefore = account.getBalance();
         if (balanceBefore.compareTo(amount) < 0) {
+            log.warn("Withdrawal rejected: login={}, amount={}, balance={}, requestId={}",
+                    login, amount, balanceBefore, requestId);
             throw new InsufficientFundsException();
         }
         account.withdraw(amount);
         accountRepository.save(account);
         saveOperation(requestId, AccountOperation.Type.WITHDRAW, login, null, amount,
                 balanceBefore, account.getBalance());
+        log.info("Withdrawal completed: login={}, amount={}, requestId={}, balance={}",
+                login, amount, requestId, account.getBalance());
         return toResponse(account);
     }
 
@@ -75,6 +87,8 @@ public class AccountOperationExecutor {
                                      UUID requestId) {
         Optional<AccountOperation> existing = operationRepository.findByRequestId(requestId);
         if (existing.isPresent()) {
+            log.debug("Duplicate transfer request: from={}, to={}, requestId={}",
+                    fromLogin, toLogin, requestId);
             return transferResponse(existing.get(), fromLogin, toLogin, amount);
         }
 
@@ -91,6 +105,8 @@ public class AccountOperationExecutor {
             throw new AccountNotFoundException(toLogin);
         }
         if (from.getBalance().compareTo(amount) < 0) {
+            log.warn("Transfer rejected: from={}, to={}, amount={}, balance={}, requestId={}",
+                    fromLogin, toLogin, amount, from.getBalance(), requestId);
             throw new InsufficientFundsException();
         }
 
@@ -101,6 +117,8 @@ public class AccountOperationExecutor {
         accountRepository.save(to);
         saveOperation(requestId, AccountOperation.Type.TRANSFER, fromLogin, toLogin, amount,
                 balanceBefore, from.getBalance());
+        log.info("Transfer completed: from={}, to={}, amount={}, requestId={}, balance={}",
+                fromLogin, toLogin, amount, requestId, from.getBalance());
 
         return new TransferResponse(fromLogin, toLogin, amount, from.getBalance());
     }

@@ -20,3 +20,6 @@ config:
   KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/bank/protocol/openid-connect/token
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   KAFKA_TOPIC_NOTIFICATIONS: bank.notifications
+  ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+  LOGSTASH_DESTINATION: logstash:5000
+  TRACING_SAMPLING_PROBABILITY: "1.0"

@@ -12,3 +12,6 @@ config:
   CONFIG_SERVER_URL: http://config-server:8888
   KEYCLOAK_ISSUER: http://localhost:8180/realms/bank
   KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/bank/protocol/openid-connect/certs
+  ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+  LOGSTASH_DESTINATION: logstash:5000
+  TRACING_SAMPLING_PROBABILITY: "1.0"

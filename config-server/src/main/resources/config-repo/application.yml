@@ -13,10 +13,28 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus,metrics
   endpoint:
     health:
       show-details: never
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+    propagation:
+      type: B3_MULTI
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        http.client.requests: true
+  observations:
+    key-values:
+      application: ${spring.application.name}
 
 spring:
   jackson:
@@ -50,5 +68,8 @@ resilience4j:
 logging:
   level:
     root: INFO
-    ru.yandex.practicum.bank: INFO
+    ru.yandex.practicum.bank: ${APP_LOG_LEVEL:INFO}
+    ru.yandex.practicum.mybankfront: ${APP_LOG_LEVEL:INFO}
     org.springframework.cloud: WARN
+  logstash:
+    destination: ${LOGSTASH_DESTINATION:localhost:5000}

@@ -1,5 +1,6 @@
 package ru.yandex.practicum.bank.accounts.service;
 
+import io.micrometer.tracing.Tracer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -35,6 +36,9 @@ class AccountServiceTest {
 
     @Mock
     private AccountOperationExecutor operationExecutor;
+
+    @Mock
+    private Tracer tracer;
 
     @InjectMocks
     private AccountService accountService;

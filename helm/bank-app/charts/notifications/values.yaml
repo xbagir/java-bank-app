@@ -4,7 +4,7 @@ image:
   tag: "1.0.0"
   pullPolicy: IfNotPresent
 service:
-  enabled: false
+  enabled: true
   port: 8085
 config:
   SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
@@ -17,3 +17,8 @@ config:
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   KAFKA_TOPIC_NOTIFICATIONS: bank.notifications
   KAFKA_CONSUMER_GROUP_ID: bank-notifications
+  SERVER_PORT: "-1"
+  MANAGEMENT_SERVER_PORT: "8085"
+  ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+  LOGSTASH_DESTINATION: logstash:5000
+  TRACING_SAMPLING_PROBABILITY: "1.0"
